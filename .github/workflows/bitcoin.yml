@@ -1,0 +1,34 @@
+name: Bitcoin-alarm
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Stuur een testbericht"
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: bitcoin-alarm
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Koers controleren
+        run: python3 app.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TEST: ${{ inputs.test }}
+      - name: Onthouden wat er verstuurd is
+        if: always()
+        run: |
+          git add staat.json 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git config user.name "bitcoin-alarm"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -m "Melding bijgewerkt"
+          git pull --rebase && git push
