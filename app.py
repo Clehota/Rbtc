@@ -73,6 +73,79 @@ def koersen(nu):
     raise RuntimeError(" | ".join(fouten))
 
 
+# ---------- trend: slotkoers per dag tegen het gemiddelde van de laatste dagen ----------
+DAG = 86400
+
+
+def dagkoersen(nu):
+    """Slotkoersen van afgesloten dagen (UTC), als lijst van (dag, slot)."""
+    begin = datetime.fromtimestamp(nu - 298 * DAG, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    eind = datetime.fromtimestamp(nu, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def coinbase():
+        return [(int(r[0]), float(r[4])) for r in haal(
+            f"{COINBASE}/products/BTC-USD/candles?granularity={DAG}&start={begin}&end={eind}")]
+
+    def kraken():
+        d = haal(f"{KRAKEN}/0/public/OHLC?pair=XBTUSD&interval=1440")
+        if d.get("error"):
+            raise RuntimeError(str(d["error"]))
+        return [(int(r[0]), float(r[4])) for r in next(v for k, v in d["result"].items() if k != "last")]
+
+    fouten = []
+    for naam, bron in (("Coinbase", coinbase), ("Kraken", kraken)):
+        try:
+            k = sorted(r for r in bron() if r[0] + DAG <= nu)[-297:]
+            if len(k) < 250 or any(b[0] - a[0] != DAG for a, b in zip(k, k[1:])):
+                raise RuntimeError("te weinig dagen of gaten")
+            if k[-1][0] != nu // DAG * DAG - DAG:
+                raise RuntimeError("dag van gisteren ontbreekt")
+            return k
+        except Exception as e:
+            fouten.append(f"{naam}: {e}")
+    raise RuntimeError("dagkoersen: " + " | ".join(fouten))
+
+
+def trendstand(slot, dagen, marge, stand=None):
+    """Stand na de laatste dag: 'boven' of 'onder'. Wisselt pas als de marge is overschreden."""
+    for i in range(dagen - 1, len(slot)):
+        gem = sum(slot[i - dagen + 1:i + 1]) / dagen
+        if slot[i] > gem * (1 + marge / 100):
+            stand = "boven"
+        elif slot[i] < gem * (1 - marge / 100):
+            stand = "onder"
+        elif stand is None:
+            stand = "boven" if slot[i] > gem else "onder"
+    return stand, gem
+
+
+def trend(inst, staat, nu):
+    """Eén keer per dag, na het sluiten van de dag. Geeft berichten en nieuwe staat terug."""
+    dagen, marge = inst.get("trend_dagen", 100), inst.get("trend_marge_procent", 2)
+    gisteren, regel = nu // DAG * DAG - DAG, f"{dagen}/{marge}"
+    oud = staat.get("trend", {})
+    if not inst.get("trendmelding", True) or (oud.get("dag") == gisteren and oud.get("regel") == regel):
+        return [], None
+    k = dagkoersen(nu)
+    stand, gem = trendstand([r[1] for r in k], dagen, marge)
+    hoog, laag = gem * (1 + marge / 100), gem * (1 - marge / 100)
+    nieuw = {"dag": gisteren, "regel": regel, "stand": stand}
+    cijfers = (f"Slotkoers: {geld(k[-1][1])}\nGemiddelde van {dagen} dagen: {geld(gem)}\n")
+    grens = (f"Signaal omhoog: bij een dagslot boven ongeveer {geld(hoog)}." if stand == "onder"
+             else f"Signaal omlaag: bij een dagslot onder ongeveer {geld(laag)}.")
+    if oud.get("regel") != regel:
+        return [("Bitcoin: trendmelding staat aan",
+                 cijfers + f"De koers staat nu {stand} de trend.\n{grens} Die grens schuift elke dag iets op.",
+                 3, "white_check_mark")], nieuw
+    if oud["stand"] != stand:
+        op = stand == "boven"
+        return [(f"Bitcoin: trend draait {'omhoog' if op else 'omlaag'}",
+                 cijfers + f"De koers sloot {'boven' if op else 'onder'} de trendgrens.\n"
+                 "Let op: ongeveer 6 van de 10 signalen bleken in de test achteraf vals.", 5,
+                 "arrow_up" if op else "arrow_down")], nieuw
+    return [], nieuw
+
+
 # ---------- model ----------
 def kenmerken(dicht):
     onrust = [math.log(r[2] / r[3]) ** 2 / (4 * math.log(2)) for r in dicht]
@@ -108,6 +181,10 @@ def lees_instellingen(model):
             raise SystemExit(f"instellingen.json: {n} moet tussen 1 en 99 liggen")
     if not i["snelle_beweging_procent"] > 0:
         raise SystemExit("instellingen.json: snelle_beweging_procent moet groter dan 0 zijn")
+    if not (isinstance(i.get("trend_dagen", 100), int) and 10 <= i.get("trend_dagen", 100) <= 200):
+        raise SystemExit("instellingen.json: trend_dagen moet een heel getal van 10 tot en met 200 zijn")
+    if not 0 <= i.get("trend_marge_procent", 2) <= 10:
+        raise SystemExit("instellingen.json: trend_marge_procent moet tussen 0 en 10 liggen")
     return i
 
 
@@ -190,6 +267,15 @@ def main():
         stuur(*b)
     if json.dumps(staat, sort_keys=True) != oud:
         pad.write_text(json.dumps(staat, indent=1))
+
+    # Als laatste, zodat een storing hier de andere meldingen niet tegenhoudt.
+    berichten, nieuw = trend(inst, staat, nu)
+    for b in berichten:
+        stuur(*b)
+    if nieuw:
+        staat["trend"] = nieuw
+        pad.write_text(json.dumps(staat, indent=1))
+        print("Trend:", nieuw["stand"])
 
 
 if __name__ == "__main__":

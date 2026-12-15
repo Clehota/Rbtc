@@ -25,6 +25,9 @@ Open `instellingen.json` op GitHub, klik op het potlood, wijzig een getal en kli
 | `melding_stijging_vanaf_kans` | Hetzelfde voor een stijging | 25 |
 | `snelle_beweging_procent` | Melding als de koers in een uur zoveel procent beweegt | 3 |
 | `weekbericht` | Elke zondag een bericht dat de app nog draait (`true` of `false`) | true |
+| `trendmelding` | Melding als de grote trend draait (`true` of `false`) | true |
+| `trend_dagen` | Over hoeveel dagen het gemiddelde telt, 10 tot en met 200 | 100 |
+| `trend_marge_procent` | Hoe ver de koers erdoorheen moet, 0 tot en met 10 | 2 |
 
 Wijzig je de beweging of de tijd, pas dan ook de kansgrens aan. Een beweging van 3% komt veel vaker voor dan een van 10%.
 
@@ -41,6 +44,12 @@ Nagespeeld over januari 2023 tot december 2026, met een model dat alleen data to
 | Willekeurig moment | | 12% |
 
 Daarnaast waren er ongeveer 38 meldingen per jaar voor een snelle beweging van 3% in een uur.
+
+## De trendmelding
+
+Eens per dag vergelijkt de app de slotkoers (middernacht UTC) met het gemiddelde van de laatste 100 dagen. Je krijgt een bericht als de koers 2% boven dat gemiddelde sluit terwijl hij eronder zat, of andersom.
+
+Nagespeeld over 2017 tot december 2026: 53 signalen, dus ongeveer 5 per jaar. Ongeveer 6 van de 10 bleken achteraf vals. De winst kwam van enkele grote bewegingen, vooral in jaren dat de koers hard daalde. Wie begin 2023 met 1 bitcoin begon, stond in december 2026 op ongeveer 1,3. Begin november was dat nog 0,8: de hele winst kwam van de laatste daling. Het is een signaal, geen advies.
 
 ## Wat de app niet kan
 

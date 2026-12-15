@@ -4,5 +4,8 @@
   "melding_daling_vanaf_kans": 25,
   "melding_stijging_vanaf_kans": 25,
   "snelle_beweging_procent": 3,
-  "weekbericht": true
+  "weekbericht": true,
+  "trendmelding": true,
+  "trend_dagen": 100,
+  "trend_marge_procent": 2
 }
